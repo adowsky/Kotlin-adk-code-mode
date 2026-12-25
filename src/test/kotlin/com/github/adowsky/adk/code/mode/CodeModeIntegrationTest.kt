@@ -31,7 +31,7 @@ class CodeModeIntegrationTest {
         try {
             assertSame(codeMode.getTools(null), codeMode.getTools(null))
             val warmup = runtime.execute(
-                source = "return 'runtime-ready';",
+                source = "async tools => 'runtime-ready'",
                 timeout = 5.seconds,
                 maxToolCalls = 1,
                 maxResultBytes = 1024,
@@ -39,7 +39,7 @@ class CodeModeIntegrationTest {
             assertEquals("runtime-ready", warmup.result)
             val cyclicResultRejected = try {
                 runtime.execute(
-                    source = "const cycle = {}; cycle.self = cycle; return cycle;",
+                    source = "async tools => { const cycle = {}; cycle.self = cycle; return cycle; }",
                     timeout = 5.seconds,
                     maxToolCalls = 1,
                     maxResultBytes = 1024,
@@ -67,7 +67,7 @@ class CodeModeIntegrationTest {
             assertTrue(events.any { it.content?.text()?.contains("done") == true })
             codeMode.close()
             val afterToolsetClose = runtime.execute(
-                source = "return 'runtime-still-open';",
+                source = "async tools => 'runtime-still-open'",
                 timeout = 5.seconds,
                 maxToolCalls = 1,
                 maxResultBytes = 1024,
@@ -103,7 +103,7 @@ private class CodeModeStubModel : Model {
                 Part(functionCall = FunctionCall(
                     name = "execute_code",
                     id = "code-1",
-                    args = mapOf("code" to "return await tools.call('echo', { value: 'hello' });"),
+                    args = mapOf("code" to "async tools => await tools.call('echo', { value: 'hello' })"),
                 )),
             )))
             else -> LlmResponse(content = Content.fromText("model", "done"))

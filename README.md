@@ -66,8 +66,9 @@ Add the toolset to an ADK `LlmAgent`. The model can search for a tool by calling
 `search_tools` with a query. It can then call that tool from JavaScript:
 
 ```javascript
-const result = await tools.call("tool_name", { value: "example" });
-return result;
+async tools => {
+  return await tools.call("tool_name", { value: "example" });
+}
 ```
 
 The `tools` object only exposes `call(name, args)`. Calls are routed to registered

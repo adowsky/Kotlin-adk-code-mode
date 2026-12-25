@@ -22,6 +22,7 @@ import org.graalvm.polyglot.HostAccess
 import org.graalvm.polyglot.Source
 import org.graalvm.polyglot.Value
 import org.graalvm.polyglot.proxy.ProxyExecutable
+import org.graalvm.polyglot.proxy.ProxyObject
 
 private val defaultCodeTimeoutScheduler = ScheduledThreadPoolExecutor(
     maxOf(2, Runtime.getRuntime().availableProcessors().coerceAtMost(4)),
@@ -41,15 +42,6 @@ class CodeModeRuntime(
 ) : AutoCloseable {
     private val ownsEngine = engine == null
     private val engine = engine ?: Engine.create()
-    private val bootstrapSource by lazy {
-        val source = CodeModeRuntime::class.java
-            .getResourceAsStream("/com/github/adowsky/adk/code/mode/code-mode-bootstrap.js")
-            ?.bufferedReader()
-            ?.use { it.readText() }
-            ?: error("Missing Code Mode JavaScript bootstrap resource")
-        Source.newBuilder("js", source, "code-mode-bootstrap.js").cached(true).build()
-    }
-
     suspend fun execute(
         source: String,
         timeout: Duration,
@@ -106,8 +98,16 @@ class CodeModeRuntime(
                     )
                     null
                 }
-                val bootstrap = guest.eval(bootstrapSource)
-                bootstrap.execute(source, callToolBridge, resolveBridge, rejectBridge)
+                val codeFunction = guest.eval(Source.create("js", source))
+                require(codeFunction.canExecute()) {
+                    "execute_code expects a JavaScript function expression that accepts tools"
+                }
+                val tools = ProxyObject.fromMap(mapOf("call" to callToolBridge))
+                val execution = codeFunction.execute(tools)
+                require(execution.hasMember("then")) {
+                    "execute_code expects an async JavaScript function expression"
+                }
+                execution.invokeMember("then", resolveBridge, rejectBridge)
 
                 val remaining = timeout - startedAt.elapsedNow()
                 val result = withTimeout(remaining) { completion.await() }?.toString() ?: "null"

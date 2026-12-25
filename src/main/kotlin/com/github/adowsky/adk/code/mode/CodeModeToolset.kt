@@ -124,14 +124,14 @@ private class ExecuteCodeTool(
     private val maxResultBytes: Int,
 ) : BaseTool(
     name = "execute_code",
-    description = "Run JavaScript with GraalJS. Discover tools with search_tools, then call them using await tools.call(name, args).",
+    description = "Run an async JavaScript function with GraalJS. Provide a function expression that accepts tools, such as async tools => await tools.call(name, args). Discover tools with search_tools first.",
 ) {
     override fun declaration() = com.google.adk.kt.types.FunctionDeclaration(
         name = name,
         description = description,
         parameters = com.google.adk.kt.types.Schema(
             type = com.google.adk.kt.types.Type.OBJECT,
-            properties = mapOf("code" to com.google.adk.kt.types.Schema(type = com.google.adk.kt.types.Type.STRING, description = "JavaScript source")),
+            properties = mapOf("code" to com.google.adk.kt.types.Schema(type = com.google.adk.kt.types.Type.STRING, description = "Async JavaScript function expression accepting the tools object")),
             required = listOf("code"),
         ),
     )
