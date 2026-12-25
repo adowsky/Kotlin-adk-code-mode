@@ -48,9 +48,11 @@ service.
 Create a code-mode toolset from the tools that should be available to JavaScript:
 
 ```kotlin
+import kotlin.time.Duration.Companion.seconds
+
 val codeMode = CodeModeToolset(
     directTools = tools,
-    timeoutMillis = 15_000,
+    executionTimeout = 15.seconds,
     maxToolCalls = 32,
     maxResultBytes = 64 * 1024,
 )
@@ -75,6 +77,8 @@ model, network access, or additional dependency. Configure its result count,
 BM25 parameters, or tokenizer as needed:
 
 ```kotlin
+import kotlin.time.Duration.Companion.seconds
+
 val searcher = Bm25ToolSearcher(
     Bm25ToolSearchConfig(
         topK = 5,
@@ -86,6 +90,7 @@ val searcher = Bm25ToolSearcher(
 
 val codeMode = CodeModeToolset(
     directTools = tools,
+    executionTimeout = 15.seconds,
     toolSearcher = searcher,
 )
 ```

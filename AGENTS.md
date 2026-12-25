@@ -25,6 +25,8 @@
 - Keep defaults lightweight and avoid adding dependencies without a clear need.
 - Preserve existing public API behavior when making additive changes; avoid
   changing positional constructor parameters unnecessarily.
+- Represent timeouts and other time values with `kotlin.time.Duration` and
+  explicit unit extensions instead of bare numeric values.
 - Do not expose ADK internals through the public API when a small library-owned
   type can represent the required data.
 

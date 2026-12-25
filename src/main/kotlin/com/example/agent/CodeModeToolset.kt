@@ -11,6 +11,8 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.future.future
@@ -29,11 +31,17 @@ class CodeModeToolset(
     private val directTools: List<BaseTool>,
     private val delegatedToolsets: List<Toolset> = emptyList(),
     private val engine: Engine = Engine.create(),
-    private val timeoutMillis: Long = 15_000,
+    private val executionTimeout: Duration = 15.seconds,
     private val maxToolCalls: Int = 32,
     private val maxResultBytes: Int = 64 * 1024,
     private val toolSearcher: ToolSearcher = Bm25ToolSearcher(),
 ) : Toolset {
+    init {
+        require(executionTimeout.isFinite() && executionTimeout > Duration.ZERO) {
+            "executionTimeout must be finite and greater than zero"
+        }
+    }
+
     override suspend fun getTools(readonlyContext: ReadonlyContext?): List<BaseTool> {
         val innerTools = directTools + delegatedToolsets.flatMap { it.getTools(readonlyContext) }
         val duplicates = innerTools.groupBy { it.name }.filterValues { it.size > 1 }.keys
@@ -41,7 +49,7 @@ class CodeModeToolset(
         val registry = innerTools.associateBy { it.name }
         return listOf(
             SearchToolsTool(registry, toolSearcher),
-            ExecuteCodeTool(registry, engine, timeoutMillis, maxToolCalls, maxResultBytes),
+            ExecuteCodeTool(registry, engine, executionTimeout, maxToolCalls, maxResultBytes),
         )
     }
 
@@ -101,7 +109,7 @@ private class SearchToolsTool(
 private class ExecuteCodeTool(
     private val registry: Map<String, BaseTool>,
     private val engine: Engine,
-    private val timeoutMillis: Long,
+    private val executionTimeout: Duration,
     private val maxToolCalls: Int,
     private val maxResultBytes: Int,
 ) : BaseTool(
@@ -145,7 +153,11 @@ private class ExecuteCodeTool(
             .allowIO(org.graalvm.polyglot.io.IOAccess.NONE)
             .allowCreateThread(false)
         val guest = contextBuilder.build()
-        val timeout = codeTimeoutScheduler.schedule({ runCatching { guest.close(true) } }, timeoutMillis, TimeUnit.MILLISECONDS)
+        val timeoutTask = codeTimeoutScheduler.schedule(
+            { runCatching { guest.close(true) } },
+            executionTimeout.inWholeNanoseconds,
+            TimeUnit.NANOSECONDS,
+        )
         try {
             guest.getBindings("js").putMember("__adkCall", bridge)
             val completion = CompletableFuture<Any?>()
@@ -160,11 +172,11 @@ private class ExecuteCodeTool(
             val wrapped = "const tools = Object.freeze({ call: (name, args = {}) => __adkCall(name, args) });\n" +
                 "Promise.resolve((async () => {\n$code\n})()).then(__resolve, __reject);"
             guest.eval(Source.create("js", wrapped))
-            val value = completion.get(timeoutMillis, TimeUnit.MILLISECONDS)?.toString() ?: "null"
+            val value = completion.get(executionTimeout.inWholeNanoseconds, TimeUnit.NANOSECONDS)?.toString() ?: "null"
             require(value.toByteArray(Charsets.UTF_8).size <= maxResultBytes) { "Code result exceeds $maxResultBytes bytes" }
             return mapOf("result" to value, "toolCalls" to calls.get())
         } finally {
-            timeout.cancel(false)
+            timeoutTask.cancel(false)
             guest.close(true)
         }
     }
