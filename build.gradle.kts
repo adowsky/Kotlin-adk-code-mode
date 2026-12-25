@@ -20,6 +20,7 @@ dependencies {
     runtimeOnly("org.graalvm.polyglot:js-community:$graalJsVersion")
     add(graalCompiler.name, "org.graalvm.compiler:compiler:$graalJsVersion")
     ksp("com.google.adk:google-adk-kotlin-processor:2.2.0")
+    testImplementation(kotlin("test-junit5"))
 }
 
 application {
@@ -35,4 +36,8 @@ application {
 
 tasks.named<JavaExec>("run") {
     standardInput = System.`in`
+}
+
+tasks.test {
+    useJUnitPlatform()
 }

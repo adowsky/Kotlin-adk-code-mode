@@ -1,29 +1,111 @@
 # Kotlin ADK Code Mode
 
-Minimalny projekt JVM z Google ADK dla Kotlina. Build używa Gradle Wrappera,
-zwykłego JDK 25 i GraalJS Community jako osadzonego runtime JavaScript.
-GraalJS i Graal Compiler są przypięte do wersji `25.0.4.1`; ta konfiguracja
-została sprawdzona z Eclipse Temurin `25.0.5.1+2` i uruchamia JVMCI.
+Kotlin ADK Code Mode is a JVM project that demonstrates a library-style Code Mode
+toolset for the Google Agent Development Kit (ADK) for Kotlin. It exposes an
+agent's ADK tools through two model-facing tools: `search_tools` for discovering
+available tools and `execute_code` for invoking them from JavaScript running in
+GraalJS Community Edition.
 
-## Wymagania
+The toolset supports direct ADK tools and delegated toolsets. JavaScript tool
+calls are asynchronous and use the ADK invocation context, so existing tool
+implementations keep their normal dispatch behavior.
 
-- JDK 25 (np. Adoptium; ustaw `JAVA_HOME` na katalog JDK i dodaj `$JAVA_HOME/bin` do `PATH`).
-- `GRADLE_USER_HOME` wskazujące na katalog, do którego można zapisywać.
-- Klucz Gemini ustawiony w `GOOGLE_API_KEY`.
+## Features
 
-## Uruchomienie
+- GraalJS Community Edition embedded in a standard JVM.
+- Configurable execution timeout, tool-call limit, and result-size limit.
+- Tool discovery using BM25 over tool names, descriptions, and schemas.
+- Public search interfaces for custom ranking and tokenization.
+- Coroutine-based dispatch for asynchronous ADK tools.
+
+## Requirements
+
+- JDK 25.
+- A writable `GRADLE_USER_HOME` directory.
+- `GOOGLE_API_KEY` to run the example agent.
+
+## Build and run
+
+Run the test suite:
 
 ```bash
+./gradlew test
+```
+
+Start the example ADK agent:
+
+```bash
+export GOOGLE_API_KEY="your-key"
 ./gradlew run
 ```
 
-Przy starcie program uruchamia ograniczony kontekst GraalJS, a potem agenta
-ADK z przykładowym narzędziem `getCurrentTime`. Kontekst blokuje dostęp do
-hosta, I/O i tworzenie wątków. To nie zastępuje izolacji procesu lub systemu
-operacyjnego przy uruchamianiu niezaufanego kodu. Przed uruchomieniem ustaw
-`GOOGLE_API_KEY` w środowisku; klucza nie zapisujemy w repozytorium.
+The example agent uses `CodeModeToolset` to expose its time service through Code
+Mode. The time service returns an example response; it does not query a live time
+service.
 
-## Licencja
+## Library usage
 
-Projekt używa MITNC-1.1 z propozycji [the-shop/mitnc#59](https://github.com/the-shop/mitnc/pull/59).
-Licencja zawiera ograniczenia dotyczące Anthropic i działań przez nią wspieranych.
+Create a code-mode toolset from the tools that should be available to JavaScript:
+
+```kotlin
+val codeMode = CodeModeToolset(
+    directTools = tools,
+    timeoutMillis = 15_000,
+    maxToolCalls = 32,
+    maxResultBytes = 64 * 1024,
+)
+```
+
+Add the toolset to an ADK `LlmAgent`. The model can search for a tool by calling
+`search_tools` with a query. It can then call that tool from JavaScript:
+
+```javascript
+const result = await tools.call("tool_name", { value: "example" });
+return result;
+```
+
+The `tools` object only exposes `call(name, args)`. Calls are routed to registered
+ADK tools, and the JavaScript execution is limited by the configured timeout,
+call count, and result size.
+
+## Tool search
+
+`CodeModeToolset` uses `Bm25ToolSearcher` by default. It requires no embedding
+model, network access, or additional dependency. Configure its result count,
+BM25 parameters, or tokenizer as needed:
+
+```kotlin
+val searcher = Bm25ToolSearcher(
+    Bm25ToolSearchConfig(
+        topK = 5,
+        k1 = 1.2,
+        b = 0.75,
+        tokenizer = DefaultToolSearchTokenizer,
+    ),
+)
+
+val codeMode = CodeModeToolset(
+    directTools = tools,
+    toolSearcher = searcher,
+)
+```
+
+`ToolSearcher` is the extension point for a different ranking strategy.
+Implementations receive `ToolDescriptor` values containing a tool's name,
+description, and schema, and return ranked `ToolSearchResult` values. A custom
+`ToolSearchTokenizer` can normalize terms or add domain-specific aliases. The
+default BM25 search is lexical and does not infer meaning between unrelated
+words.
+
+## JavaScript access controls
+
+Each execution gets a GraalJS context with host access, host class lookup, I/O,
+and thread creation disabled. The context is closed when execution completes or
+the timeout expires. These restrictions limit guest access but do not provide
+operating-system process isolation for untrusted code.
+
+## License
+
+This project is licensed under MITNC-1.1. See [LICENSE](LICENSE) for the full
+terms. The license includes restrictions related to Anthropic and actions it
+supports.
