@@ -17,8 +17,10 @@ została sprawdzona z Eclipse Temurin `25.0.5.1+2` i uruchamia JVMCI.
 ./gradlew run
 ```
 
-Przy starcie program uruchamia krótki przykład GraalJS, a potem agenta ADK z
-przykładowym narzędziem `getCurrentTime`. Przed uruchomieniem ustaw
+Przy starcie program uruchamia ograniczony kontekst GraalJS, a potem agenta
+ADK z przykładowym narzędziem `getCurrentTime`. Kontekst blokuje dostęp do
+hosta, I/O i tworzenie wątków. To nie zastępuje izolacji procesu lub systemu
+operacyjnego przy uruchamianiu niezaufanego kodu. Przed uruchomieniem ustaw
 `GOOGLE_API_KEY` w środowisku; klucza nie zapisujemy w repozytorium.
 
 ## Licencja
