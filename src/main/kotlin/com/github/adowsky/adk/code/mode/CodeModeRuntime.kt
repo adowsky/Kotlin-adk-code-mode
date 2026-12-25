@@ -21,6 +21,7 @@ import org.graalvm.polyglot.Engine
 import org.graalvm.polyglot.HostAccess
 import org.graalvm.polyglot.Source
 import org.graalvm.polyglot.Value
+import org.graalvm.polyglot.io.IOAccess
 import org.graalvm.polyglot.proxy.ProxyExecutable
 import org.graalvm.polyglot.proxy.ProxyObject
 
@@ -61,7 +62,7 @@ class CodeModeRuntime(
                 .engine(engine)
                 .allowHostAccess(HostAccess.NONE)
                 .allowHostClassLookup { false }
-                .allowIO(org.graalvm.polyglot.io.IOAccess.NONE)
+                .allowIO(IOAccess.NONE)
                 .allowCreateThread(false)
                 .build()
             var timeoutTask: ScheduledFuture<*>? = null

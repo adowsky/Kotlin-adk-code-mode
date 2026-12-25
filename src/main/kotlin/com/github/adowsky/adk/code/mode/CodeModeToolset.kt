@@ -7,6 +7,9 @@ import com.google.adk.kt.tools.BaseTool
 import com.google.adk.kt.tools.ToolContext
 import com.google.adk.kt.tools.Toolset
 import com.google.adk.kt.types.FunctionCall
+import com.google.adk.kt.types.FunctionDeclaration
+import com.google.adk.kt.types.Schema
+import com.google.adk.kt.types.Type
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -93,12 +96,12 @@ private class SearchToolsTool(
         )
     }
 
-    override fun declaration() = com.google.adk.kt.types.FunctionDeclaration(
+    override fun declaration() = FunctionDeclaration(
         name = name,
         description = description,
-        parameters = com.google.adk.kt.types.Schema(
-            type = com.google.adk.kt.types.Type.OBJECT,
-            properties = mapOf("query" to com.google.adk.kt.types.Schema(type = com.google.adk.kt.types.Type.STRING)),
+        parameters = Schema(
+            type = Type.OBJECT,
+            properties = mapOf("query" to Schema(type = Type.STRING)),
             required = listOf("query"),
         ),
     )
@@ -126,12 +129,12 @@ private class ExecuteCodeTool(
     name = "execute_code",
     description = "Run an async JavaScript function with GraalJS. Provide a function expression that accepts tools, such as async tools => await tools.call(name, args). Discover tools with search_tools first.",
 ) {
-    override fun declaration() = com.google.adk.kt.types.FunctionDeclaration(
+    override fun declaration() = FunctionDeclaration(
         name = name,
         description = description,
-        parameters = com.google.adk.kt.types.Schema(
-            type = com.google.adk.kt.types.Type.OBJECT,
-            properties = mapOf("code" to com.google.adk.kt.types.Schema(type = com.google.adk.kt.types.Type.STRING, description = "Async JavaScript function expression accepting the tools object")),
+        parameters = Schema(
+            type = Type.OBJECT,
+            properties = mapOf("code" to Schema(type = Type.STRING, description = "Async JavaScript function expression accepting the tools object")),
             required = listOf("code"),
         ),
     )
