@@ -15,8 +15,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlin.time.Duration.Companion.seconds
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class CodeModeIntegrationTest {
@@ -24,8 +26,29 @@ class CodeModeIntegrationTest {
     fun `model searches tools then executes code that awaits ADK tool`() = runBlocking {
         val invoked = mutableListOf<String>()
         val model = CodeModeStubModel()
-        val codeMode = CodeModeToolset(directTools = listOf(EchoTool(invoked)))
+        val runtime = CodeModeRuntime()
+        val codeMode = CodeModeToolset(directTools = listOf(EchoTool(invoked)), runtime = runtime)
         try {
+            assertSame(codeMode.getTools(null), codeMode.getTools(null))
+            val warmup = runtime.execute(
+                source = "return 'runtime-ready';",
+                timeout = 5.seconds,
+                maxToolCalls = 1,
+                maxResultBytes = 1024,
+            ) { _, _ -> error("Warmup script must not call a tool") }
+            assertEquals("runtime-ready", warmup.result)
+            val cyclicResultRejected = try {
+                runtime.execute(
+                    source = "const cycle = {}; cycle.self = cycle; return cycle;",
+                    timeout = 5.seconds,
+                    maxToolCalls = 1,
+                    maxResultBytes = 1024,
+                ) { _, _ -> error("Cyclic result script must not call a tool") }
+                false
+            } catch (_: IllegalArgumentException) {
+                true
+            }
+            assertTrue(cyclicResultRejected, "Cyclic JavaScript results should be rejected during conversion.")
             val agent = LlmAgent(
                 name = "code_mode_test_agent",
                 model = model,
@@ -42,8 +65,16 @@ class CodeModeIntegrationTest {
             assertEquals(3, model.calls)
             assertTrue(model.sawSearchResponse, "The model should receive search_tools results before execute_code.")
             assertTrue(events.any { it.content?.text()?.contains("done") == true })
-        } finally {
             codeMode.close()
+            val afterToolsetClose = runtime.execute(
+                source = "return 'runtime-still-open';",
+                timeout = 5.seconds,
+                maxToolCalls = 1,
+                maxResultBytes = 1024,
+            ) { _, _ -> error("Warmup script must not call a tool") }
+            assertEquals("runtime-still-open", afterToolsetClose.result)
+        } finally {
+            runtime.close()
         }
     }
 }

@@ -15,7 +15,7 @@ class TimeService {
 object HelloTimeAgent {
     private val timeTools = TimeService().generatedTools()
 
-    val rootAgent = LlmAgent(
+    fun createRootAgent(runtime: CodeModeRuntime): LlmAgent = LlmAgent(
         name = "hello_time_agent",
         description = "Answers a time question using an example tool.",
         model = Gemini(
@@ -27,6 +27,6 @@ object HelloTimeAgent {
             "Answer the user's question about the time in a city. " +
                 "Use the getCurrentTime tool and explain that its response is an example."
         ),
-        toolsets = listOf(CodeModeToolset(directTools = timeTools)),
+        toolsets = listOf(CodeModeToolset(directTools = timeTools, runtime = runtime)),
     )
 }

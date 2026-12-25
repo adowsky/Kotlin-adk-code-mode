@@ -27,6 +27,13 @@
   changing positional constructor parameters unnecessarily.
 - Represent timeouts and other time values with `kotlin.time.Duration` and
   explicit unit extensions instead of bare numeric values.
+- Use `CodeModeRuntime` as the shared GraalJS execution abstraction. Reuse its
+  engine across toolsets and close caller-owned runtimes at the application
+  boundary; toolsets must not close runtimes they do not own.
+- Keep suspendable ADK dispatch non-blocking. Do not wait on futures with
+  blocking `get()` from coroutine-based tool execution.
+- Keep timeout cancellation separate from the JavaScript dispatcher and use a
+  scheduled pool so a slow context close cannot hold up every other deadline.
 - Do not expose ADK internals through the public API when a small library-owned
   type can represent the required data.
 

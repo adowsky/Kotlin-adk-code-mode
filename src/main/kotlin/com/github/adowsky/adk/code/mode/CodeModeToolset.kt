@@ -7,30 +7,15 @@ import com.google.adk.kt.tools.BaseTool
 import com.google.adk.kt.tools.ToolContext
 import com.google.adk.kt.tools.Toolset
 import com.google.adk.kt.types.FunctionCall
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.future.future
-import org.graalvm.polyglot.Engine
-import org.graalvm.polyglot.HostAccess
-import org.graalvm.polyglot.Source
-import org.graalvm.polyglot.Value
-import org.graalvm.polyglot.proxy.ProxyExecutable
 
-private val codeTimeoutScheduler = Executors.newSingleThreadScheduledExecutor { r ->
-    Thread(r, "graal-code-timeout").apply { isDaemon = true }
-}
-
-/** Replaces an agent's visible tools with one JS entry point while retaining their ADK dispatch. */
+/** Exposes ADK tools through tool discovery and JavaScript execution. */
 class CodeModeToolset(
     private val directTools: List<BaseTool>,
     private val delegatedToolsets: List<Toolset> = emptyList(),
-    private val engine: Engine = Engine.create(),
+    runtime: CodeModeRuntime? = null,
     private val executionTimeout: Duration = 15.seconds,
     private val maxToolCalls: Int = 32,
     private val maxResultBytes: Int = 64 * 1024,
@@ -40,16 +25,40 @@ class CodeModeToolset(
         require(executionTimeout.isFinite() && executionTimeout > Duration.ZERO) {
             "executionTimeout must be finite and greater than zero"
         }
+        require(maxToolCalls > 0) { "maxToolCalls must be positive" }
+        require(maxResultBytes > 0) { "maxResultBytes must be positive" }
+        if (delegatedToolsets.isEmpty()) {
+            val duplicates = directTools.groupBy { it.name }.filterValues { it.size > 1 }.keys
+            require(duplicates.isEmpty()) { "Duplicate ADK tool names: ${duplicates.sorted()}" }
+        }
+    }
+
+    private val ownsRuntime = runtime == null
+    private val codeModeRuntime = runtime ?: CodeModeRuntime()
+    private val precomputedTools = if (delegatedToolsets.isEmpty()) {
+        try {
+            createTools(directTools)
+        } catch (failure: Throwable) {
+            if (ownsRuntime) codeModeRuntime.close()
+            throw failure
+        }
+    } else {
+        null
     }
 
     override suspend fun getTools(readonlyContext: ReadonlyContext?): List<BaseTool> {
+        precomputedTools?.let { return it }
         val innerTools = directTools + delegatedToolsets.flatMap { it.getTools(readonlyContext) }
+        return createTools(innerTools)
+    }
+
+    private fun createTools(innerTools: List<BaseTool>): List<BaseTool> {
         val duplicates = innerTools.groupBy { it.name }.filterValues { it.size > 1 }.keys
         require(duplicates.isEmpty()) { "Duplicate ADK tool names: ${duplicates.sorted()}" }
         val registry = innerTools.associateBy { it.name }
         return listOf(
             SearchToolsTool(registry, toolSearcher),
-            ExecuteCodeTool(registry, engine, executionTimeout, maxToolCalls, maxResultBytes),
+            ExecuteCodeTool(registry, codeModeRuntime, executionTimeout, maxToolCalls, maxResultBytes),
         )
     }
 
@@ -65,17 +74,25 @@ class CodeModeToolset(
 
     override fun close() {
         delegatedToolsets.forEach(Toolset::close)
-        engine.close()
+        if (ownsRuntime) codeModeRuntime.close()
     }
 }
 
 private class SearchToolsTool(
-    private val registry: Map<String, BaseTool>,
+    registry: Map<String, BaseTool>,
     private val toolSearcher: ToolSearcher,
 ) : BaseTool(
     name = "search_tools",
     description = "Search tools available to execute_code by name, description, or schema.",
 ) {
+    private val descriptors = registry.values.map { tool ->
+        ToolDescriptor(
+            name = tool.name,
+            description = tool.description,
+            schema = tool.declaration()?.parameters.toString(),
+        )
+    }
+
     override fun declaration() = com.google.adk.kt.types.FunctionDeclaration(
         name = name,
         description = description,
@@ -88,13 +105,6 @@ private class SearchToolsTool(
 
     override suspend fun run(context: ToolContext, args: Map<String, Any?>): Any {
         val query = args["query"] as? String ?: error("search_tools requires string argument 'query'")
-        val descriptors = registry.values.map { tool ->
-            ToolDescriptor(
-                name = tool.name,
-                description = tool.description,
-                schema = tool.declaration()?.parameters.toString(),
-            )
-        }
         return toolSearcher.search(query, descriptors).map { result ->
             mapOf(
                 "name" to result.tool.name,
@@ -108,7 +118,7 @@ private class SearchToolsTool(
 
 private class ExecuteCodeTool(
     private val registry: Map<String, BaseTool>,
-    private val engine: Engine,
+    private val runtime: CodeModeRuntime,
     private val executionTimeout: Duration,
     private val maxToolCalls: Int,
     private val maxResultBytes: Int,
@@ -127,73 +137,21 @@ private class ExecuteCodeTool(
     )
 
     override suspend fun run(context: ToolContext, args: Map<String, Any?>): Any {
-        val code = args["code"] as? String ?: error("execute_code requires string argument 'code'")
-        val calls = AtomicInteger()
-        var current: Map<String, Any?>? = null
-        val scope = CoroutineScope(currentCoroutineContext())
-        val bridge = ProxyExecutable { values ->
-            require(calls.incrementAndGet() <= maxToolCalls) { "Tool-call limit ($maxToolCalls) exceeded" }
-            val name = values.getOrNull(0)?.asString() ?: error("tools.call requires a tool name")
-            val input = values.getOrNull(1)?.let(::toKotlinMap) ?: emptyMap()
+        val source = args["code"] as? String ?: error("execute_code requires string argument 'code'")
+        val callIds = AtomicInteger()
+        val result = runtime.execute(
+            source = source,
+            timeout = executionTimeout,
+            maxToolCalls = maxToolCalls,
+            maxResultBytes = maxResultBytes,
+        ) { name, input ->
             require(registry.containsKey(name)) { "Unknown ADK tool '$name'" }
-            val call = FunctionCall(name = name, args = input, id = "code-${calls.get()}")
-            scope.future {
-                val event: Event =
-                context.invocationContext.handleFunctionCalls(listOf(call), registry)
-                    ?: error("ADK did not return a response for '$name'")
-                event.content?.parts?.mapNotNull { it.functionResponse?.response }?.lastOrNull()
-                    ?: mapOf("tool" to name, "status" to "completed")
-            }
+            val call = FunctionCall(name = name, args = input, id = "code-${callIds.incrementAndGet()}")
+            val event: Event = context.invocationContext.handleFunctionCalls(listOf(call), registry)
+                ?: error("ADK did not return a response for '$name'")
+            event.content?.parts?.mapNotNull { it.functionResponse?.response }?.lastOrNull()
+                ?: mapOf("tool" to name, "status" to "completed")
         }
-
-        val contextBuilder = org.graalvm.polyglot.Context.newBuilder("js")
-            .engine(engine)
-            .allowHostAccess(HostAccess.NONE)
-            .allowHostClassLookup { false }
-            .allowIO(org.graalvm.polyglot.io.IOAccess.NONE)
-            .allowCreateThread(false)
-        val guest = contextBuilder.build()
-        val timeoutTask = codeTimeoutScheduler.schedule(
-            { runCatching { guest.close(true) } },
-            executionTimeout.inWholeNanoseconds,
-            TimeUnit.NANOSECONDS,
-        )
-        try {
-            guest.getBindings("js").putMember("__adkCall", bridge)
-            val completion = CompletableFuture<Any?>()
-            guest.getBindings("js").putMember("__resolve", ProxyExecutable { values ->
-                completion.complete(values.firstOrNull()?.let(::valueToKotlin))
-                null
-            })
-            guest.getBindings("js").putMember("__reject", ProxyExecutable { values ->
-                completion.completeExceptionally(IllegalStateException(values.firstOrNull()?.toString() ?: "JavaScript rejected"))
-                null
-            })
-            val wrapped = "const tools = Object.freeze({ call: (name, args = {}) => __adkCall(name, args) });\n" +
-                "Promise.resolve((async () => {\n$code\n})()).then(__resolve, __reject);"
-            guest.eval(Source.create("js", wrapped))
-            val value = completion.get(executionTimeout.inWholeNanoseconds, TimeUnit.NANOSECONDS)?.toString() ?: "null"
-            require(value.toByteArray(Charsets.UTF_8).size <= maxResultBytes) { "Code result exceeds $maxResultBytes bytes" }
-            return mapOf("result" to value, "toolCalls" to calls.get())
-        } finally {
-            timeoutTask.cancel(false)
-            guest.close(true)
-        }
-    }
-
-    private fun toKotlinMap(value: Value): Map<String, Any?> {
-        require(value.hasMembers()) { "tools.call args must be a plain object" }
-        return value.memberKeys.associateWith { key -> valueToKotlin(value.getMember(key)) }
-    }
-
-    private fun valueToKotlin(value: Value): Any? = when {
-        value.isNull -> null
-        value.isBoolean -> value.asBoolean()
-        value.isString -> value.asString()
-        value.fitsInLong() -> value.asLong()
-        value.fitsInDouble() -> value.asDouble()
-        value.hasArrayElements() -> (0 until value.arraySize).map { valueToKotlin(value.getArrayElement(it)) }
-        value.hasMembers() -> value.memberKeys.associateWith { valueToKotlin(value.getMember(it)) }
-        else -> error("Only JSON-compatible tool arguments are supported")
+        return mapOf("result" to result.result, "toolCalls" to result.toolCalls)
     }
 }

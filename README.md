@@ -48,11 +48,14 @@ service.
 Create a code-mode toolset from the tools that should be available to JavaScript:
 
 ```kotlin
+import com.github.adowsky.adk.code.mode.CodeModeRuntime
 import com.github.adowsky.adk.code.mode.CodeModeToolset
 import kotlin.time.Duration.Companion.seconds
 
+val runtime = CodeModeRuntime()
 val codeMode = CodeModeToolset(
     directTools = tools,
+    runtime = runtime,
     executionTimeout = 15.seconds,
     maxToolCalls = 32,
     maxResultBytes = 64 * 1024,
@@ -69,7 +72,20 @@ return result;
 
 The `tools` object only exposes `call(name, args)`. Calls are routed to registered
 ADK tools, and the JavaScript execution is limited by the configured timeout,
-call count, and result size.
+call count, and result size. A toolset creates and owns a runtime if `runtime`
+is omitted. When a runtime is provided, the caller owns it and should close it
+after all toolsets using it have stopped. The runtime shares one GraalJS engine
+across executions while creating a fresh context for each script.
+
+JavaScript runs on the configurable `executionDispatcher`, which defaults to
+`Dispatchers.Default`. Tool calls suspend while ADK handles them, rather than
+blocking the JavaScript worker on a future.
+
+Timeout-triggered context closures use a separate shared scheduled pool with two
+to four daemon workers by default. It is separate because context cancellation
+can take longer than scheduling a deadline. Applications can inject a
+`ScheduledExecutorService` through `CodeModeRuntime` when they need to manage
+that pool themselves.
 
 ## Tool search
 
@@ -80,6 +96,7 @@ BM25 parameters, or tokenizer as needed:
 ```kotlin
 import com.github.adowsky.adk.code.mode.Bm25ToolSearchConfig
 import com.github.adowsky.adk.code.mode.Bm25ToolSearcher
+import com.github.adowsky.adk.code.mode.CodeModeRuntime
 import com.github.adowsky.adk.code.mode.CodeModeToolset
 import com.github.adowsky.adk.code.mode.DefaultToolSearchTokenizer
 import kotlin.time.Duration.Companion.seconds
@@ -93,8 +110,10 @@ val searcher = Bm25ToolSearcher(
     ),
 )
 
+val runtime = CodeModeRuntime()
 val codeMode = CodeModeToolset(
     directTools = tools,
+    runtime = runtime,
     executionTimeout = 15.seconds,
     toolSearcher = searcher,
 )
@@ -106,6 +125,15 @@ description, and schema, and return ranked `ToolSearchResult` values. A custom
 `ToolSearchTokenizer` can normalize terms or add domain-specific aliases. The
 default BM25 search is lexical and does not infer meaning between unrelated
 words.
+
+For a fixed direct tool list, the toolset and search descriptors are prepared
+once and reused. Delegated toolsets are queried per ADK context because they may
+provide context-dependent tools.
+
+`CodeModeRuntime` is the single JavaScript execution abstraction. It owns or
+wraps a shared GraalJS engine, runs each script in a fresh context, and exposes
+the restricted `tools.call(name, args)` bridge to registered ADK tools. Its
+dispatcher is configurable for applications that need a custom execution pool.
 
 ## JavaScript access controls
 
