@@ -1,0 +1,38 @@
+plugins {
+    kotlin("jvm") version "2.3.21"
+    id("com.google.devtools.ksp") version "2.3.9"
+    application
+}
+
+val graalJsVersion = "25.0.4.1"
+val graalCompiler = configurations.create("graalCompiler")
+
+group = "com.example"
+version = "0.1.0"
+
+kotlin {
+    jvmToolchain(25)
+}
+
+dependencies {
+    implementation("com.google.adk:google-adk-kotlin-core:2.2.0")
+    implementation("org.graalvm.polyglot:polyglot:$graalJsVersion")
+    runtimeOnly("org.graalvm.polyglot:js-community:$graalJsVersion")
+    add(graalCompiler.name, "org.graalvm.compiler:compiler:$graalJsVersion")
+    ksp("com.google.adk:google-adk-kotlin-processor:2.2.0")
+}
+
+application {
+    mainClass.set("com.example.agent.MainKt")
+    applicationDefaultJvmArgs = listOf(
+        "--enable-native-access=ALL-UNNAMED",
+        "-XX:+UnlockExperimentalVMOptions",
+        "-XX:+EnableJVMCI",
+        "-XX:+UseJVMCICompiler",
+        "--upgrade-module-path=${graalCompiler.asPath}",
+    )
+}
+
+tasks.named<JavaExec>("run") {
+    standardInput = System.`in`
+}
