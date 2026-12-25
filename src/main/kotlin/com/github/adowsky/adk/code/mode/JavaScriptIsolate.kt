@@ -1,4 +1,4 @@
-package com.example.agent
+package com.github.adowsky.adk.code.mode
 
 import org.graalvm.polyglot.Context
 import org.graalvm.polyglot.HostAccess

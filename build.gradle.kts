@@ -24,7 +24,7 @@ dependencies {
 }
 
 application {
-    mainClass.set("com.example.agent.MainKt")
+    mainClass.set("com.github.adowsky.adk.code.mode.MainKt")
     applicationDefaultJvmArgs = listOf(
         "--enable-native-access=ALL-UNNAMED",
         "-XX:+UnlockExperimentalVMOptions",

@@ -1,4 +1,4 @@
-package com.example.agent
+package com.github.adowsky.adk.code.mode
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

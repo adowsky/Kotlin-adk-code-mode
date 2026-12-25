@@ -48,6 +48,7 @@ service.
 Create a code-mode toolset from the tools that should be available to JavaScript:
 
 ```kotlin
+import com.github.adowsky.adk.code.mode.CodeModeToolset
 import kotlin.time.Duration.Companion.seconds
 
 val codeMode = CodeModeToolset(
@@ -77,6 +78,10 @@ model, network access, or additional dependency. Configure its result count,
 BM25 parameters, or tokenizer as needed:
 
 ```kotlin
+import com.github.adowsky.adk.code.mode.Bm25ToolSearchConfig
+import com.github.adowsky.adk.code.mode.Bm25ToolSearcher
+import com.github.adowsky.adk.code.mode.CodeModeToolset
+import com.github.adowsky.adk.code.mode.DefaultToolSearchTokenizer
 import kotlin.time.Duration.Companion.seconds
 
 val searcher = Bm25ToolSearcher(

@@ -1,4 +1,4 @@
-package com.example.agent
+package com.github.adowsky.adk.code.mode
 
 import kotlin.math.ln
 import java.util.Locale
