@@ -7,7 +7,7 @@ plugins {
 val graalJsVersion = "25.0.4.1"
 val graalCompiler = configurations.create("graalCompiler")
 
-group = "com.example"
+group = "com.github.adowsky.adk.code.mode"
 version = "0.1.0"
 
 kotlin {
@@ -20,6 +20,7 @@ dependencies {
     runtimeOnly("org.graalvm.polyglot:js-community:$graalJsVersion")
     add(graalCompiler.name, "org.graalvm.compiler:compiler:$graalJsVersion")
     ksp("com.google.adk:google-adk-kotlin-processor:2.2.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testImplementation(kotlin("test-junit5"))
 }
 
