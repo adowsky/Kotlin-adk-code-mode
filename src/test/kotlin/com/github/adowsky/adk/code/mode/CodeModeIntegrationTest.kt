@@ -20,7 +20,6 @@ import org.junit.jupiter.api.BeforeEach
 import kotlin.time.Duration.Companion.seconds
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -56,18 +55,15 @@ class CodeModeIntegrationTest {
     }
 
     @Test
-    fun `given execute code when describing it then description documents JavaScript access`() = runTest {
+    fun `given code mode toolset when requesting tools then search and execute tools are exposed`() = runTest {
         // Given
         val toolset = codeMode
 
         // When
-        val description = toolset.getTools(null).single { it.name == "execute_code" }.description
+        val tools = toolset.getTools(null)
 
         // Then
-        assertTrue(description.contains("async/await"))
-        assertTrue(description.contains("arrays"))
-        assertTrue(description.contains("JSON"))
-        assertFalse(description.contains("GraalJS"))
+        assertEquals(setOf("search_tools", "execute_code"), tools.map { it.name }.toSet())
     }
 
     @Test
