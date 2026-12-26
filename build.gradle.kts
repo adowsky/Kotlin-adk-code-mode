@@ -5,6 +5,7 @@ plugins {
 }
 
 val graalJsVersion = "25.0.4.1"
+val luceneVersion = "10.6.1"
 val graalCompiler = configurations.create("graalCompiler")
 
 group = "com.github.adowsky.adk.code.mode"
@@ -16,6 +17,7 @@ kotlin {
 
 dependencies {
     implementation("com.google.adk:google-adk-kotlin-core:2.2.0")
+    implementation("org.apache.lucene:lucene-analysis-common:$luceneVersion")
     implementation("org.graalvm.polyglot:polyglot:$graalJsVersion")
     runtimeOnly("org.graalvm.polyglot:js-community:$graalJsVersion")
     add(graalCompiler.name, "org.graalvm.compiler:compiler:$graalJsVersion")

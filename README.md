@@ -130,6 +130,28 @@ description, and schema, and return ranked `ToolSearchResult` values. A custom
 default BM25 search is lexical and does not infer meaning between unrelated
 words.
 
+For Lucene-backed analysis and ranking, pass `LuceneToolSearcher` explicitly:
+
+```kotlin
+val codeMode = CodeModeToolset(
+    directTools = tools,
+    toolSearcher = LuceneToolSearcher(
+        LuceneToolSearchConfig(
+            topK = 5,
+            analyzer = LuceneToolAnalyzer.ENGLISH,
+            nameBoost = 3.0f,
+            descriptionBoost = 1.5f,
+            schemaBoost = 0.5f,
+        ),
+    ),
+)
+```
+
+`LuceneToolSearcher` builds a temporary in-memory index for each search. Its
+English analyzer applies English stemming and stop words. `STANDARD` selects
+Lucene's general-purpose analyzer without English stemming. This option adds
+Lucene's `lucene-analysis-common` dependency, which brings in `lucene-core`.
+
 For a fixed direct tool list, the toolset and search descriptors are prepared
 once and reused. Delegated toolsets are queried per ADK context because they may
 provide context-dependent tools.

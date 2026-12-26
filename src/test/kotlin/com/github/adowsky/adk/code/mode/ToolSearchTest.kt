@@ -47,4 +47,29 @@ class ToolSearchTest {
         // Then
         assertEquals("email_send", results.single().tool.name)
     }
+
+    @Test
+    fun `given English analyzer when searching inflected term then stemmed tool matches`() {
+        // Given
+        val searcher = LuceneToolSearcher()
+        val tools = listOf(ToolDescriptor("scheduled_task", "Run a scheduled task"))
+
+        // When
+        val results = searcher.search("running", tools)
+
+        // Then
+        assertEquals("scheduled_task", results.single().tool.name)
+    }
+
+    @Test
+    fun `given blank query when using Lucene searcher then no tools match`() {
+        // Given
+        val searcher = LuceneToolSearcher()
+
+        // When
+        val results = searcher.search("  ", tools)
+
+        // Then
+        assertTrue(results.isEmpty())
+    }
 }
