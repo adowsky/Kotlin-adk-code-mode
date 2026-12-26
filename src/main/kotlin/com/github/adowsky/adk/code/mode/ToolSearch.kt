@@ -26,6 +26,33 @@ fun interface ToolSearchTokenizer {
     fun tokenize(text: String): List<String>
 }
 
+/** Supplies alternate lexical forms for a query term without changing document text. */
+fun interface ToolSearchSynonymProvider {
+    fun synonyms(term: String): Set<String>
+}
+
+object DefaultToolSearchSynonymProvider : ToolSearchSynonymProvider {
+    private val groups = listOf(
+        setOf("find", "search", "locate", "lookup"),
+        setOf("read", "open", "view", "display", "inspect", "retrieve", "get"),
+        setOf("list", "browse", "enumerate"),
+        setOf("create", "make", "new"),
+        setOf("update", "edit", "change", "modify", "patch", "replace"),
+        setOf("delete", "remove", "erase"),
+        setOf("send", "post", "publish"),
+        setOf("reply", "respond"),
+        setOf("repository", "repo"),
+        setOf("directory", "folder"),
+        setOf("issue", "bug"),
+        setOf("execute", "run"),
+    )
+    private val equivalents = groups.flatMap { group ->
+        group.map { term -> term to (group - term) }
+    }.toMap()
+
+    override fun synonyms(term: String): Set<String> = equivalents[term].orEmpty()
+}
+
 object DefaultToolSearchTokenizer : ToolSearchTokenizer {
     private val tokenPattern = Regex("[\\p{L}\\p{N}]+", RegexOption.IGNORE_CASE)
 
@@ -41,6 +68,7 @@ data class Bm25ToolSearchConfig(
     /** BM25 document-length normalization parameter, in the range [0, 1]. */
     val b: Double = 0.75,
     val tokenizer: ToolSearchTokenizer = DefaultToolSearchTokenizer,
+    val synonymProvider: ToolSearchSynonymProvider = DefaultToolSearchSynonymProvider,
 ) {
     init {
         require(topK > 0) { "topK must be positive" }
@@ -54,25 +82,35 @@ class Bm25ToolSearcher(
     private val config: Bm25ToolSearchConfig = Bm25ToolSearchConfig(),
 ) : ToolSearcher {
     override fun search(query: String, tools: List<ToolDescriptor>): List<ToolSearchResult> {
-        val queryTerms = config.tokenizer.tokenize(query).distinct()
-        if (queryTerms.isEmpty() || tools.isEmpty()) return emptyList()
+        val queryTermGroups = config.tokenizer.tokenize(query).distinct()
+            .map { term -> setOf(term) + config.synonymProvider.synonyms(term) }
+            .fold(mutableListOf<Set<String>>()) { groups, terms ->
+                val matchingGroupIndex = groups.indexOfFirst { group -> group.any(terms::contains) }
+                if (matchingGroupIndex < 0) {
+                    groups += terms
+                } else {
+                    groups[matchingGroupIndex] = groups[matchingGroupIndex] + terms
+                }
+                groups
+            }
+        if (queryTermGroups.isEmpty() || tools.isEmpty()) return emptyList()
 
         val documents = tools.map { tool ->
             config.tokenizer.tokenize("${tool.name} ${tool.description} ${tool.schema}")
         }
         val averageLength = documents.sumOf { it.size }.toDouble() / documents.size
-        val documentFrequency = queryTerms.associateWith { term ->
-            documents.count { document -> term in document }
+        val documentFrequency = queryTermGroups.associateWith { terms ->
+            documents.count { document -> document.any(terms::contains) }
         }
 
         return documents.mapIndexedNotNull { index, terms ->
             val termCounts = terms.groupingBy { it }.eachCount()
-            val score = queryTerms.sumOf { term ->
-                val frequency = termCounts[term] ?: 0
+            val score = queryTermGroups.sumOf { terms ->
+                val frequency = terms.maxOf { term -> termCounts[term] ?: 0 }
                 if (frequency == 0) return@sumOf 0.0
-                val df = documentFrequency.getValue(term)
+                val df = documentFrequency.getValue(terms)
                 val inverseDocumentFrequency = ln(1.0 + (tools.size - df + 0.5) / (df + 0.5))
-                val lengthNormalization = 1.0 - config.b + config.b * terms.size / averageLength
+                val lengthNormalization = 1.0 - config.b + config.b * documents[index].size / averageLength
                 inverseDocumentFrequency *
                     (frequency * (config.k1 + 1.0)) /
                     (frequency + config.k1 * lengthNormalization)

@@ -31,6 +31,9 @@ data class LuceneToolSearchConfig(
     val descriptionBoost: Float = 1.5f,
     val schemaBoost: Float = 0.5f,
     val analyzer: LuceneToolAnalyzer = LuceneToolAnalyzer.ENGLISH,
+    val tokenizer: ToolSearchTokenizer = DefaultToolSearchTokenizer,
+    val synonymProvider: ToolSearchSynonymProvider = DefaultToolSearchSynonymProvider,
+    val synonymBoost: Float = 0.35f,
 ) {
     init {
         require(topK > 0) { "topK must be positive" }
@@ -41,6 +44,7 @@ data class LuceneToolSearchConfig(
             "descriptionBoost must be positive and finite"
         }
         require(schemaBoost > 0.0f && schemaBoost.isFinite()) { "schemaBoost must be positive and finite" }
+        require(synonymBoost >= 0.0f && synonymBoost.isFinite()) { "synonymBoost must be non-negative and finite" }
     }
 }
 
@@ -67,7 +71,23 @@ class LuceneToolSearcher(
                         DESCRIPTION_FIELD to config.descriptionBoost,
                         SCHEMA_FIELD to config.schemaBoost,
                     ).mapNotNull { (field, boost) ->
-                        queryBuilder.createBooleanQuery(field, query)?.let { BoostQuery(it, boost) }
+                        val fieldQueries = buildList {
+                            queryBuilder.createBooleanQuery(field, query)?.let { add(BoostQuery(it, boost)) }
+                            if (config.synonymBoost > 0.0f) {
+                                config.tokenizer.tokenize(query).distinct().forEach { term ->
+                                    val alternatives = setOf(term) + config.synonymProvider.synonyms(term)
+                                    if (alternatives.size > 1) {
+                                        queryBuilder.createBooleanQuery(field, alternatives.joinToString(" "))
+                                            ?.let { add(BoostQuery(it, boost * config.synonymBoost)) }
+                                    }
+                                }
+                            }
+                        }
+                        fieldQueries.takeIf { it.isNotEmpty() }?.let { queries ->
+                            BooleanQuery.Builder().apply {
+                                queries.forEach { add(it, BooleanClause.Occur.SHOULD) }
+                            }.build()
+                        }
                     }.takeIf { it.isNotEmpty() }?.let { fieldQueries ->
                         BooleanQuery.Builder().apply {
                             fieldQueries.forEach { add(it, BooleanClause.Occur.SHOULD) }

@@ -151,6 +151,74 @@ val codeMode = CodeModeToolset(
 English analyzer applies English stemming and stop words. `STANDARD` selects
 Lucene's general-purpose analyzer without English stemming. This option adds
 Lucene's `lucene-analysis-common` dependency, which brings in `lucene-core`.
+It is a compile-only dependency of this library, so add it to your application
+when selecting `LuceneToolSearcher`:
+
+```kotlin
+implementation("org.apache.lucene:lucene-analysis-common:10.6.1")
+```
+
+For CPU semantic retrieval with an optional cross-encoder reranker, use
+`HybridToolSearcher` with `OnnxMiniLmCpuModel`. ONNX Runtime is compile-only in
+this library; add its CPU artifact in applications that use this backend:
+
+```kotlin
+implementation("com.microsoft.onnxruntime:onnxruntime:1.24.2")
+```
+
+The model files are supplied by the application and are not downloaded at
+runtime. The Xenova MiniLM repositories provide quantized ONNX models and
+`vocab.txt`; the quantized embedding and reranker files are about 23 MB each.
+Keep the model files in an application-managed cache or model directory.
+
+```kotlin
+import com.github.adowsky.adk.code.mode.Bm25ToolSearchConfig
+import com.github.adowsky.adk.code.mode.Bm25ToolSearcher
+import com.github.adowsky.adk.code.mode.CrossEncoderToolReranker
+import com.github.adowsky.adk.code.mode.HybridToolSearcher
+import com.github.adowsky.adk.code.mode.HybridToolSearchConfig
+import com.github.adowsky.adk.code.mode.OnnxMiniLmCpuConfig
+import com.github.adowsky.adk.code.mode.OnnxMiniLmCpuModel
+import java.nio.file.Path
+
+val model = OnnxMiniLmCpuModel(
+    OnnxMiniLmCpuConfig(
+        embeddingModelPath = Path.of("models/all-MiniLM-L6-v2/onnx/model_quantized.onnx"),
+        rerankerModelPath = Path.of("models/ms-marco-MiniLM-L-6-v2/onnx/model_quantized.onnx"),
+        vocabularyPath = Path.of("models/all-MiniLM-L6-v2/vocab.txt"),
+        maxSequenceLength = 128,
+        intraOpThreads = 0,
+        interOpThreads = 1,
+    ),
+)
+val searcher = HybridToolSearcher(
+    lexicalSearcher = Bm25ToolSearcher(Bm25ToolSearchConfig(topK = 32)),
+    embeddingModel = model,
+    reranker = CrossEncoderToolReranker(model, candidateLimit = 16),
+    config = HybridToolSearchConfig(topK = 8, candidateLimit = 32, rerankCandidateLimit = 16),
+)
+```
+
+The runtime uses the ONNX Runtime CPU execution provider. It creates one model
+session per configured model and reuses tool embeddings across searches. Set
+`intraOpThreads` to tune CPU parallelism; zero uses ONNX Runtime's default.
+Close `OnnxMiniLmCpuModel` when the owning application is done with it. The
+hybrid ranker merges lexical and semantic candidate lists with reciprocal rank
+fusion, then sends at most `rerankCandidateLimit` candidates to the cross-encoder.
+
+Run the real-model benchmark by setting paths to the downloaded ONNX files and
+the matching vocabulary file:
+
+```bash
+MINILM_EMBEDDING_MODEL=models/all-MiniLM-L6-v2/onnx/model_quantized.onnx \
+MINILM_RERANKER_MODEL=models/ms-marco-MiniLM-L-6-v2/onnx/model_quantized.onnx \
+MINILM_VOCAB=models/all-MiniLM-L6-v2/vocab.txt \
+./gradlew test --tests '*ToolSearchRelevanceTest' --no-daemon
+```
+
+The benchmark reports model startup, first-search latency, steady-state p50 and
+p95, and top-1, hit@3, and hit@8 over the 1000-query relevance set. It is skipped
+when the three environment variables are absent.
 
 For a fixed direct tool list, the toolset and search descriptors are prepared
 once and reused. Delegated toolsets are queried per ADK context because they may

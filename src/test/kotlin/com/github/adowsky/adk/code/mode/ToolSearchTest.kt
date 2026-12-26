@@ -62,6 +62,38 @@ class ToolSearchTest {
     }
 
     @Test
+    fun `given default synonyms when finding a source symbol then BM25 returns search tool`() {
+        // Given
+        val searchTools = listOf(
+            ToolDescriptor("source_search", "Search source code for a symbol or text pattern"),
+            ToolDescriptor("file_read", "Read a source file by path"),
+        )
+        val searcher = Bm25ToolSearcher()
+
+        // When
+        val results = searcher.search("find a source symbol", searchTools)
+
+        // Then
+        assertEquals("source_search", results.first().tool.name)
+    }
+
+    @Test
+    fun `given default synonyms when finding a source symbol then Lucene returns search tool`() {
+        // Given
+        val searchTools = listOf(
+            ToolDescriptor("source_search", "Search source code for a symbol or text pattern"),
+            ToolDescriptor("file_read", "Read a source file by path"),
+        )
+        val searcher = LuceneToolSearcher()
+
+        // When
+        val results = searcher.search("find a source symbol", searchTools)
+
+        // Then
+        assertEquals("source_search", results.first().tool.name)
+    }
+
+    @Test
     fun `given blank query when using Lucene searcher then no tools match`() {
         // Given
         val searcher = LuceneToolSearcher()
