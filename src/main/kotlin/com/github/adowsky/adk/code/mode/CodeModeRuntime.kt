@@ -166,6 +166,7 @@ class CodeModeRuntime(
 }
 
 private class ValueConversionBudget(private val maxBytes: Int) {
+    // A budget is created per conversion and used only by that synchronous traversal.
     private var nodes = 0
     private var bytes = 0
 
@@ -183,7 +184,8 @@ private class ValueConversionBudget(private val maxBytes: Int) {
     fun checkCollectionSize(size: Int) = checkCollectionSize(size.toLong())
 
     fun consumeString(value: String) {
-        require(value.length <= maxBytes) { "JavaScript value exceeds $maxBytes bytes" }
+        val remainingBytes = maxBytes - bytes
+        require(value.length <= remainingBytes) { "JavaScript value exceeds $maxBytes bytes" }
         consumeBytes(value.toByteArray(Charsets.UTF_8).size)
     }
 

@@ -11,6 +11,8 @@ import com.google.adk.kt.types.FunctionDeclaration
 import com.google.adk.kt.types.Schema
 import com.google.adk.kt.types.Type
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -23,6 +25,7 @@ class CodeModeToolset(
     private val maxToolCalls: Int = 32,
     private val maxResultBytes: Int = 64 * 1024,
     private val toolSearcher: ToolSearcher = Bm25ToolSearcher(),
+    executionDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Toolset {
     init {
         require(executionTimeout.isFinite() && executionTimeout > Duration.ZERO) {
@@ -37,7 +40,7 @@ class CodeModeToolset(
     }
 
     private val ownsRuntime = runtime == null
-    private val codeModeRuntime = runtime ?: CodeModeRuntime()
+    private val codeModeRuntime = runtime ?: CodeModeRuntime(executionDispatcher = executionDispatcher)
     private val precomputedTools = if (delegatedToolsets.isEmpty()) {
         try {
             createTools(directTools)
@@ -81,44 +84,6 @@ class CodeModeToolset(
     }
 }
 
-private class SearchToolsTool(
-    registry: Map<String, BaseTool>,
-    private val toolSearcher: ToolSearcher,
-) : BaseTool(
-    name = "search_tools",
-    description = "Search tools available to execute_code by name, description, or schema.",
-) {
-    private val descriptors = registry.values.map { tool ->
-        ToolDescriptor(
-            name = tool.name,
-            description = tool.description,
-            schema = tool.declaration()?.parameters.toString(),
-        )
-    }
-
-    override fun declaration() = FunctionDeclaration(
-        name = name,
-        description = description,
-        parameters = Schema(
-            type = Type.OBJECT,
-            properties = mapOf("query" to Schema(type = Type.STRING)),
-            required = listOf("query"),
-        ),
-    )
-
-    override suspend fun run(context: ToolContext, args: Map<String, Any?>): Any {
-        val query = args["query"] as? String ?: error("search_tools requires string argument 'query'")
-        return toolSearcher.search(query, descriptors).map { result ->
-            mapOf(
-                "name" to result.tool.name,
-                "description" to result.tool.description,
-                "schema" to result.tool.schema,
-                "score" to result.score,
-            )
-        }
-    }
-}
-
 private class ExecuteCodeTool(
     private val registry: Map<String, BaseTool>,
     private val runtime: CodeModeRuntime,
@@ -127,14 +92,23 @@ private class ExecuteCodeTool(
     private val maxResultBytes: Int,
 ) : BaseTool(
     name = "execute_code",
-    description = "Run an async JavaScript function with GraalJS. Provide a function expression that accepts tools, such as async tools => await tools.call(name, args). Discover tools with search_tools first.",
+    description = """
+        Execute an async JavaScript function expression. The function receives a `tools` object;
+        `await tools.call(name, args)` invokes a registered ADK tool and resolves to its response.
+        Use JavaScript syntax and built-ins, including async/await, promises, arrays, objects,
+        strings, numbers, and JSON. First call `search_tools` to find the tool and its argument
+        schema. Return a JSON-compatible value. For example:
+        `async tools => await tools.call('weather', { city: 'Oslo' })`.
+        Each run has configured timeout, tool-call, and result-size limits. Host classes, I/O,
+        and thread creation are unavailable.
+    """.trimIndent(),
 ) {
     override fun declaration() = FunctionDeclaration(
         name = name,
         description = description,
         parameters = Schema(
             type = Type.OBJECT,
-            properties = mapOf("code" to Schema(type = Type.STRING, description = "Async JavaScript function expression accepting the tools object")),
+            properties = mapOf("code" to Schema(type = Type.STRING, description = "An async JavaScript function expression that accepts tools and returns a JSON-compatible value")),
             required = listOf("code"),
         ),
     )

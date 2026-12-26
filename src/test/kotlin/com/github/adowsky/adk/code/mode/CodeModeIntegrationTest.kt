@@ -18,10 +18,39 @@ import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration.Companion.seconds
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class CodeModeIntegrationTest {
+    @Test
+    fun `tool argument string budget counts UTF-8 bytes`() = runBlocking {
+        val runtime = CodeModeRuntime()
+        try {
+            val result = runtime.execute(
+                source = "async tools => await tools.call('echo', { value: '€' })",
+                timeout = 5.seconds,
+                maxToolCalls = 1,
+                maxResultBytes = 10,
+            ) { _, args ->
+                assertEquals("€", args["value"])
+                "ok"
+            }
+            assertEquals("ok", result.result)
+
+            assertFails {
+                runtime.execute(
+                    source = "async tools => await tools.call('echo', { value: '😀' })",
+                    timeout = 5.seconds,
+                    maxToolCalls = 1,
+                    maxResultBytes = 10,
+                ) { _, _ -> "ok" }
+            }
+        } finally {
+            runtime.close()
+        }
+    }
+
     @Test
     fun `model searches tools then executes code that awaits ADK tool`() = runBlocking {
         val invoked = mutableListOf<String>()
@@ -30,6 +59,13 @@ class CodeModeIntegrationTest {
         val codeMode = CodeModeToolset(directTools = listOf(EchoTool(invoked)), runtime = runtime)
         try {
             assertSame(codeMode.getTools(null), codeMode.getTools(null))
+            val executeCodeDescription = codeMode.getTools(null)
+                .single { it.name == "execute_code" }
+                .description
+            assertTrue(executeCodeDescription.contains("async/await"))
+            assertTrue(executeCodeDescription.contains("arrays"))
+            assertTrue(executeCodeDescription.contains("JSON"))
+            assertTrue(!executeCodeDescription.contains("GraalJS"))
             val warmup = runtime.execute(
                 source = "async tools => 'runtime-ready'",
                 timeout = 5.seconds,

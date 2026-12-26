@@ -80,7 +80,10 @@ across executions while creating a fresh context for each script.
 
 JavaScript runs on the configurable `executionDispatcher`, which defaults to
 `Dispatchers.Default`. Tool calls suspend while ADK handles them, rather than
-blocking the JavaScript worker on a future.
+blocking the JavaScript worker on a future. When `CodeModeToolset` creates its
+own runtime, pass `executionDispatcher` to the toolset constructor to select a
+dispatcher. When you provide a runtime, pass the dispatcher to
+`CodeModeRuntime` instead.
 
 Timeout-triggered context closures use a separate shared scheduled pool with two
 to four daemon workers by default. It is separate because context cancellation
