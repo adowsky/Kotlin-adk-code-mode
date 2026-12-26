@@ -24,7 +24,7 @@ import kotlin.test.assertTrue
 
 class CodeModeIntegrationTest {
     @Test
-    fun `tool argument string budget counts UTF-8 bytes`() = runBlocking {
+    fun `tool argument string budget counts UTF-16 units`() = runBlocking {
         val runtime = CodeModeRuntime()
         try {
             val result = runtime.execute(
@@ -40,7 +40,7 @@ class CodeModeIntegrationTest {
 
             assertFails {
                 runtime.execute(
-                    source = "async tools => await tools.call('echo', { value: '😀' })",
+                    source = "async tools => await tools.call('echo', { value: 'abcd' })",
                     timeout = 5.seconds,
                     maxToolCalls = 1,
                     maxResultBytes = 10,

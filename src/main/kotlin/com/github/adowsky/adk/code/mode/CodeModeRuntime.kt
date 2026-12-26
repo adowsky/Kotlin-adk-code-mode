@@ -142,8 +142,8 @@ class CodeModeRuntime(
     private fun valueToKotlin(value: Value, budget: ValueConversionBudget, depth: Int = 0): Any? {
         budget.visit(depth)
         return when {
-            value.isNull -> null.also { budget.consumeBytes(4) }
-            value.isBoolean -> value.asBoolean().also { budget.consumeBytes(if (it) 4 else 5) }
+            value.isNull -> null.also { budget.consumeUnits(4) }
+            value.isBoolean -> value.asBoolean().also { budget.consumeUnits(if (it) 4 else 5) }
             value.isString -> value.asString().also(budget::consumeString)
             value.fitsInLong() -> value.asLong().also { budget.consumeString(it.toString()) }
             value.fitsInDouble() -> value.asDouble().also { budget.consumeString(it.toString()) }
@@ -165,16 +165,16 @@ class CodeModeRuntime(
     }
 }
 
-private class ValueConversionBudget(private val maxBytes: Int) {
+private class ValueConversionBudget(private val maxUnits: Int) {
     // A budget is created per conversion and used only by that synchronous traversal.
     private var nodes = 0
-    private var bytes = 0
+    private var units = 0
 
     fun visit(depth: Int) {
         require(depth <= MAX_DEPTH) { "JavaScript value exceeds maximum nesting depth ($MAX_DEPTH)" }
         nodes++
         require(nodes <= MAX_NODES) { "JavaScript value exceeds maximum node count ($MAX_NODES)" }
-        consumeBytes(1)
+        consumeUnits(1)
     }
 
     fun checkCollectionSize(size: Long) {
@@ -184,14 +184,12 @@ private class ValueConversionBudget(private val maxBytes: Int) {
     fun checkCollectionSize(size: Int) = checkCollectionSize(size.toLong())
 
     fun consumeString(value: String) {
-        val remainingBytes = maxBytes - bytes
-        require(value.length <= remainingBytes) { "JavaScript value exceeds $maxBytes bytes" }
-        consumeBytes(value.toByteArray(Charsets.UTF_8).size)
+        consumeUnits(value.length)
     }
 
-    fun consumeBytes(size: Int) {
-        require(size <= maxBytes - bytes) { "JavaScript value exceeds $maxBytes bytes" }
-        bytes += size
+    fun consumeUnits(size: Int) {
+        require(size <= maxUnits - units) { "JavaScript value exceeds the conversion budget ($maxUnits UTF-16 units)" }
+        units += size
     }
 
     private companion object {
